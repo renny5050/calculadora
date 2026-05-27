@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Calculadora de Métodos Numéricos</title>
+    <style>
+        :root {
+            --primary: #2c3e50;
+            --secondary: #3498db;
+            --light: #ecf0f1;
+            --border: #bdc3c7;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f8f9fa;
+            color: #333;
+            margin: 0;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1000px;
+            margin: auto;
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+        }
+        h1, h2, h3 { color: var(--primary); }
+        .controls {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 15px;
+            background: var(--light);
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            align-items: center;
+        }
+        label { font-weight: bold; font-size: 14px; }
+        select, input[type="number"], input[type="text"] {
+            padding: 8px;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            font-size: 14px;
+        }
+        button {
+            background-color: var(--secondary);
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: 0.3s;
+        }
+        button:hover { background-color: #2980b9; }
+        .grid-container {
+            overflow-x: auto;
+            margin-top: 20px;
+        }
+        .equation-row {
+            display: flex;
+            align-items: center;
+            margin-bottom: 10px;
+            gap: 10px;
+            flex-wrap: nowrap;
+        }
+        .matrix-input { width: 60px; text-align: center; }
+        .vector-input { width: 70px; text-align: center; font-weight: bold; }
+        .initial-conditions {
+            background: #e8f6f3;
+            padding: 15px;
+            border-radius: 8px;
+            margin-top: 20px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+            font-size: 14px;
+        }
+        th, td {
+            border: 1px solid var(--border);
+            padding: 10px;
+            text-align: center;
+        }
+        th { background-color: var(--primary); color: white; }
+        tr:nth-child(even) { background-color: #f2f2f2; }
+        .matrix-display {
+            font-family: monospace;
+            background: #fdfefe;
+            padding: 10px;
+            border-left: 4px solid var(--secondary);
+            margin: 10px 0;
+            overflow-x: auto;
+        }
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Calculadora de Métodos Numéricos</h1>
+    <p>Resuelve sistemas de ecuaciones usando métodos iterativos y directos. Configura los parámetros basándote en los requerimientos del examen (Ej. Tolerancia 1E-06).</p>
+
+    <div class="controls">
+        <div>
+            <label for="methodSelect">Método:</label>
+            <select id="methodSelect" onchange="toggleSettings()">
+                <option value="jacobi">Método de Jacobi</option>
+                <option value="gauss-seidel">Método de Gauss-Seidel</option>
+                <option value="sor">Método de Relajación (SOR)</option>
+                <option value="gauss">Eliminación Gaussiana</option>
+            </select>
+        </div>
+        <div>
+            <label for="numVars">N° de Variables/Ecuaciones:</label>
+            <input type="number" id="numVars" min="2" max="10" value="3" onchange="generateGrid()">
+        </div>
+        <div>
+            <label for="tolerance">Tolerancia (ε):</label>
+            <input type="text" id="tolerance" value="1e-6">
+        </div>
+        <div>
+            <label for="decimals">Decimales (FIX):</label>
+            <input type="number" id="decimals" min="1" max="10" value="6">
+        </div>
+        <div id="omegaContainer" class="hidden">
+            <label for="omega">Factor (W):</label>
+            <input type="number" id="omega" step="0.01" value="1.25">
+        </div>
+    </div>
+
+    <div class="controls">
+        <button onclick="generateGrid()">1. Generar Cuadrícula</button>
+        <button onclick="solve()" style="background-color: #27ae60;">2. Resolver Sistema</button>
+    </div>
+
+    <div id="matrixArea" class="grid-container"></div>
+    
+    <div id="initialArea" class="initial-conditions hidden"></div>
+
+    <div id="resultsArea"></div>
+</div>
+
+<script>
+    // Variables globales para nombres de incógnitas
+    const varNames = ['X1', 'X2', 'X3', 'X4', 'X5', 'X6', 'X7', 'X8', 'X9', 'X10'];
+
+    function toggleSettings() {
+        const method = document.getElementById('methodSelect').value;
+        const omegaBox = document.getElementById('omegaContainer');
+        const initialBox = document.getElementById('initialArea');
+        const tolBox = document.getElementById('tolerance').parentNode;
+        
+        if (method === 'sor') {
+            omegaBox.classList.remove('hidden');
+        } else {
+            omegaBox.classList.add('hidden');
+        }
+
+        if (method === 'gauss') {
+            initialBox.classList.add('hidden');
+            tolBox.classList.add('hidden');
+        } else {
+            initialBox.classList.remove('hidden');
+            tolBox.classList.remove('hidden');
+        }
+    }
+
+    function generateGrid() {
+        const n = parseInt(document.getElementById('numVars').value);
+        const matrixArea = document.getElementById('matrixArea');
+        const initialArea = document.getElementById('initialArea');
+        
+        let html = '<h3>Matriz del Sistema (A · X = B)</h3>';
+        for (let i = 0; i < n; i++) {
+            html += '<div class="equation-row">';
+            for (let j = 0; j < n; j++) {
+                let sign = j === 0 ? '' : '+';
+                html += `${sign} <input type="number" class="matrix-input" id="A_${i}_${j}" value="0"> ${varNames[j]} `;
+            }
+            html += `= <input type="number" class="vector-input" id="B_${i}" value="0">`;
+            html += '</div>';
+        }
+        matrixArea.innerHTML = html;
+
+        let initHtml = '<h3>Condiciones Iniciales X^(0)</h3><div class="equation-row">';
+        for (let i = 0; i < n; i++) {
+            initHtml += `${varNames[i]} = <input type="number" class="matrix-input" id="X0_${i}" value="0"> &nbsp;&nbsp;`;
+        }
+        initHtml += '</div>';
+        initialArea.innerHTML = initHtml;
+        
+        toggleSettings();
+    }
+
+    function getInputs() {
+        const n = parseInt(document.getElementById('numVars').value);
+        let A = [], B = [], X0 = [];
+        
+        for (let i = 0; i < n; i++) {
+            A[i] = [];
+            B[i] = parseFloat(document.getElementById(`B_${i}`).value);
+            X0[i] = parseFloat(document.getElementById(`X0_${i}`) ? document.getElementById(`X0_${i}`).value : 0);
+            for (let j = 0; j < n; j++) {
+                A[i][j] = parseFloat(document.getElementById(`A_${i}_${j}`).value);
+            }
+        }
+        return { A, B, X0, n };
+    }
+
+    function solve() {
+        const method = document.getElementById('methodSelect').value;
+        const resultsArea = document.getElementById('resultsArea');
+        resultsArea.innerHTML = ''; // Limpiar resultados anteriores
+
+        try {
+            if (method === 'gauss') {
+                solveGaussian(resultsArea);
+            } else {
+                solveIterative(method, resultsArea);
+            }
+        } catch (error) {
+            resultsArea.innerHTML = `<h3 style="color:red;">Error: ${error.message}</h3>`;
+        }
+    }
+
+    function solveIterative(method, container) {
+        const { A, B, X0, n } = getInputs();
+        const tol = parseFloat(document.getElementById('tolerance').value);
+        const decimals = parseInt(document.getElementById('decimals').value);
+        const w = parseFloat(document.getElementById('omega').value) || 1;
+        const maxIter = 100;
+
+        // Verificar ceros en la diagonal
+        for (let i = 0; i < n; i++) {
+            if (A[i][i] === 0) throw new Error(`El elemento en la diagonal principal A[${i+1},${i+1}] es cero. Reordena las ecuaciones para asegurar convergencia.`);
+        }
+
+        let html = `<h3>Resultados: ${document.getElementById('methodSelect').options[document.getElementById('methodSelect').selectedIndex].text}</h3>`;
+        html += `<table><tr><th>K (Iteración)</th>`;
+        for (let i = 0; i < n; i++) html += `<th>${varNames[i]}</th>`;
+        html += `<th>Error (||F||)</th></tr>`;
+
+        let X = [...X0];
+        // Imprimir K=0
+        html += `<tr><td>0</td>`;
+        for (let i = 0; i < n; i++) html += `<td>${X[i].toFixed(decimals)}</td>`;
+        html += `<td>-</td></tr>`;
+
+        for (let k = 1; k <= maxIter; k++) {
+            let X_new = [...X];
+            
+            for (let i = 0; i < n; i++) {
+                let sum = 0;
+                for (let j = 0; j < n; j++) {
+                    if (j !== i) {
+                        // En Jacobi siempre usa los valores viejos
+                        // En Gauss-Seidel y SOR usa los nuevos apenas se calculan
+                        let valToUse = (method === 'jacobi' || j > i) ? X[j] : X_new[j];
+                        sum += A[i][j] * valToUse;
+                    }
+                }
+                
+                let val = (B[i] - sum) / A[i][i];
+                
+                if (method === 'sor') {
+                    X_new[i] = (1 - w) * X[i] + w * val;
+                } else {
+                    X_new[i] = val;
+                }
+            }
+
+            // Calcular Error Norma Euclidiana según los apuntes de la imagen
+            let errorSum = 0;
+            for (let i = 0; i < n; i++) {
+                errorSum += Math.pow(X_new[i] - X[i], 2);
+            }
+            let error = Math.sqrt(errorSum);
+
+            // Agregar a tabla
+            html += `<tr><td>${k}</td>`;
+            for (let i = 0; i < n; i++) html += `<td>${X_new[i].toFixed(decimals)}</td>`;
+            html += `<td>${error.toExponential(4).toUpperCase()}</td></tr>`;
+
+            X = [...X_new];
+
+            if (error <= tol) {
+                html += `</table><p style="color:green; font-weight:bold;">✓ Convergencia alcanzada en ${k} iteraciones.</p>`;
+                container.innerHTML = html;
+                return;
+            }
+        }
+        html += `</table><p style="color:red; font-weight:bold;">✗ No convergió después de ${maxIter} iteraciones.</p>`;
+        container.innerHTML = html;
+    }
+
+    function solveGaussian(container) {
+        let { A, B, n } = getInputs();
+        const decimals = parseInt(document.getElementById('decimals').value);
+        
+        let html = `<h3>Resultados: Eliminación Gaussiana</h3>`;
+        
+        // Crear matriz aumentada
+        let M = [];
+        for (let i = 0; i < n; i++) {
+            M.push([...A[i], B[i]]);
+        }
+
+        html += renderMatrixHTML("Matriz Original Aumentada", M, decimals);
+
+        for (let i = 0; i < n - 1; i++) {
+            // Pivoteo Parcial Básico
+            let maxRow = i;
+            for (let k = i + 1; k < n; k++) {
+                if (Math.abs(M[k][i]) > Math.abs(M[maxRow][i])) maxRow = k;
+            }
+            if (maxRow !== i) {
+                let temp = M[i];
+                M[i] = M[maxRow];
+                M[maxRow] = temp;
+                html += renderMatrixHTML(`Pivoteo: Intercambio fila ${i+1} con fila ${maxRow+1}`, M, decimals);
+            }
+
+            if (M[i][i] === 0) throw new Error("El sistema no tiene solución única (División por cero detectada durante la eliminación).");
+
+            for (let j = i + 1; j < n; j++) {
+                let factor = M[j][i] / M[i][i];
+                for (let k = i; k <= n; k++) {
+                    M[j][k] -= factor * M[i][k];
+                }
+            }
+            html += renderMatrixHTML(`Paso ${i+1}: Hacer ceros bajo el pivote M[${i+1},${i+1}]`, M, decimals);
+        }
+
+        // Sustitución Hacia Atrás
+        let X = new Array(n).fill(0);
+        for (let i = n - 1; i >= 0; i--) {
+            let sum = 0;
+            for (let j = i + 1; j < n; j++) {
+                sum += M[i][j] * X[j];
+            }
+            X[i] = (M[i][n] - sum) / M[i][i];
+        }
+
+        html += `<h3>Solución Final (Sustitución hacia atrás)</h3><div class="initial-conditions">`;
+        for(let i=0; i<n; i++) {
+            html += `<strong>${varNames[i]}</strong> = ${X[i].toFixed(decimals)} <br>`;
+        }
+        html += `</div>`;
+
+        container.innerHTML = html;
+    }
+
+    function renderMatrixHTML(title, M, dec) {
+        let n = M.length;
+        let html = `<h4>${title}</h4><div class="matrix-display">`;
+        for (let i = 0; i < n; i++) {
+            let rowStr = "[ ";
+            for (let j = 0; j <= n; j++) {
+                if (j === n) rowStr += " | ";
+                // Manejar -0.000000 para que se vea limpio
+                let val = M[i][j];
+                if (Math.abs(val) < 1e-10) val = 0; 
+                rowStr += val.toFixed(dec).padStart(10, ' ') + " ";
+            }
+            rowStr += " ]<br>";
+            // Reemplazar espacios seguidos por &nbsp; para alinear en monospace
+            html += rowStr.replace(/ /g, '&nbsp;'); 
+        }
+        html += `</div>`;
+        return html;
+    }
+
+    // Inicializar al cargar la página
+    window.onload = generateGrid;
+
+</script>
+</body>
+</html>
